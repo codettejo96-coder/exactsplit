@@ -1,0 +1,1 @@
+{"bin": {"exactsplit": "src/cli.js"}, "description": "Exact bill splitting with BigInt rationals, largest-remainder allocation and a verifiable proof certificate. Zero dependencies.", "engines": {"node": ">=20"}, "license": "MIT", "main": "src/exact.js", "name": "exactsplit", "scripts": {"demo": "node src/cli.js demo", "test": "node --test"}, "type": "module", "version": "1.1.0"}
