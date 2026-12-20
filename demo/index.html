@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ExactSplit — split a bill, prove every cent</title>
+<style>
+body{font-family:system-ui,sans-serif;max-width:880px;margin:2rem auto;padding:0 1rem;line-height:1.5;color:#14202e}
+h1{margin-bottom:.2rem}.sub{color:#456}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:1rem}@media(max-width:700px){.grid{grid-template-columns:1fr}}
+textarea{width:100%;height:220px;font-family:ui-monospace,monospace;font-size:12px}
+button{padding:.55rem 1rem;border:0;border-radius:8px;background:#0b5;color:#fff;font-weight:600;cursor:pointer}
+button.alt{background:#345}
+#result{white-space:pre-wrap;background:#f4f7fa;border-radius:10px;padding:1rem;min-height:120px}
+.ok{color:#070;font-weight:700}.bad{color:#b00;font-weight:700}
+</style></head><body>
+<h1>ExactSplit</h1>
+<p class="sub">Split a bill with exact rational arithmetic — no floats, no lost cents —
+and get a <b>proof certificate</b> anyone can verify. Change one digit: verification
+rejects it and names the broken invariant. Same core as the CLI, running in your browser.</p>
+<div class="grid">
+<div><h3>1. The bill (JSON, amounts as strings)</h3>
+<textarea id="bill">{"currency":"USD",
+ "people":[{"name":"Ana","weight":"2"},{"name":"Ben"},{"name":"Citra"}],
+ "items":[{"label":"Pizza","amount":"20.00"},
+          {"label":"Salad (Ana only)","amount":"9.99","sharedBy":["Ana"]}],
+ "discountPercent":"10","taxPercent":"8.25","tipPercent":"15"}</textarea>
+<p><button id="split">Split + issue certificate</button></p></div>
+<div><h3>2. The proof certificate</h3>
+<textarea id="cert" placeholder="Certificate appears here. Edit any digit, then verify."></textarea>
+<p><button id="verify" class="alt">Verify certificate</button>
+<button id="tamper" class="alt">Give Ana +1 cent (tamper)</button></p></div>
+</div>
+<h3>Result</h3><div id="result">Press “Split + issue certificate”.</div>
+<script type="module">
+import { splitBill, verifyCertificate } from './exact-browser.js';
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+$('split').onclick = () => {
+  try {
+    const r = splitBill(JSON.parse($('bill').value));
+    $('cert').value = JSON.stringify(r.certificate, null, 1);
+    $('result').innerHTML = r.people.map(p =>
+      `${esc(p.name)}: <b>${esc(p.total)}</b> ${esc(r.currency)}`).join('\n') +
+      `\nTOTAL: <b>${esc(r.grandTotal)} ${esc(r.currency)}</b> (exact)\n` +
+      `<span class="ok">Certificate issued.</span> Now tamper with it and verify.`;
+  } catch (e) { $('result').innerHTML = `<span class="bad">Rejected:</span> ${esc(e.message)}`; }
+};
+$('verify').onclick = () => {
+  let cert; try { cert = JSON.parse($('cert').value); }
+  catch { $('result').innerHTML = '<span class="bad">INVALID:</span> not JSON'; return; }
+  const v = verifyCertificate(cert);
+  $('result').innerHTML = v.ok
+    ? '<span class="ok">VALID</span> — every stage sums exactly, every allocation is within &lt;1 minor unit of its exact share, checksum matches.'
+    : '<span class="bad">INVALID</span> — certificate failed verification:\n' +
+      v.errors.map(e => '  - ' + esc(e)).join('\n');
+};
+$('tamper').onclick = () => {
+  // Whole handler guarded: valid JSON of the wrong shape (no people,
+  // non-numeric totalMinor, ...) reports INVALID instead of throwing.
+  try {
+    const cert = JSON.parse($('cert').value);
+    // Length guard before BigInt(): a multi-megabyte digit string in
+    // totalMinor froze the tab for seconds inside BigInt parsing.
+    // Genuine totals are at most 61 digits (10^60 minor-unit cap).
+    const totalMinor = cert.people[0].totalMinor;
+    if (typeof totalMinor !== 'string' || totalMinor.length > 80) throw new Error('totalMinor too long');
+    cert.people[0].totalMinor = String(BigInt(totalMinor) + 1n);
+    $('cert').value = JSON.stringify(cert, null, 1);
+    $('result').textContent = 'Ana gained one cent in the certificate. Press Verify.';
+  } catch {
+    $('result').innerHTML = '<span class="bad">INVALID:</span> not a certificate ' +
+      'with a numeric people[0].totalMinor to tamper with';
+  }
+};
+$('split').click();
+</script></body></html>
